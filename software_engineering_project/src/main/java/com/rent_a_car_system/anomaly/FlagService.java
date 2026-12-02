@@ -1,9 +1,13 @@
 package com.rent_a_car_system.anomaly;
 
+import com.rent_a_car_system.TimeLogDAO;
+
+import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -12,44 +16,58 @@ import java.util.Map;
  *   getFlaggedLogs()  ->  get_flagged_logs()
  *   resolveFlag(...)  ->  resolve_flag(log_id, action, corrected_times)
  *
- * NOTE: flags are currently kept in memory so the feature works and can be
- * tested on its own. The spots to swap in real database calls (with Person 1's
- * DAO) are marked TODO.
+ * Flag statuses are saved in the AnomalyFlag table (through FlagDAO), so an
+ * admin's decision survives a restart. Corrected times are written to the
+ * TimeLog table (through TimeLogDAO).
  */
 public class FlagService {
 
     private final AnomalyDetector detector;
+    private final FlagDAO flagDAO;
+    private final TimeLogDAO timeLogDAO;
 
-    // Key is "logId:type" so the same problem on the same log is never added twice.
+    // Flags from the latest detection run. Key is "logId:type" so the same
+    // problem on the same log is never added twice.
     private final Map<String, Flag> flags = new LinkedHashMap<>();
 
-    public FlagService(AnomalyDetector detector) {
+    public FlagService(AnomalyDetector detector, FlagDAO flagDAO, TimeLogDAO timeLogDAO) {
         this.detector = detector;
+        this.flagDAO = flagDAO;
+        this.timeLogDAO = timeLogDAO;
     }
 
     /**
-     * Runs the detector and stores any flags that are new.
-     * Flags already on file (including ones the admin already resolved) are
-     * not re-added, so a dismissed flag does not come back.
+     * Runs the detector. New flags are saved to the database. Flags already on
+     * file keep their saved status, so a dismissed or resolved flag does not
+     * come back.
      *
      * @return how many new flags were added
+     * @throws SQLException if the database cannot be reached
      */
-    public int runDetection(List<AnomalyDetector.Shift> shifts, LocalDateTime now) {
+    public int runDetection(List<AnomalyDetector.Shift> shifts, LocalDateTime now) throws SQLException {
+        Map<String, Flag.FlagStatus> saved = flagDAO.loadStatuses();
+        flags.clear();
         int added = 0;
+
         for (Flag f : detector.detect(shifts, now)) {
             String key = f.getLogId() + ":" + f.getType();
-            if (!flags.containsKey(key)) {
-                flags.put(key, f);
-                added++;
-                // TODO: save the new flag to the database (Flag table or TimeLog columns)
+            Flag.FlagStatus savedStatus = saved.get(key);
+
+            if (savedStatus != null) {
+                f.setStatus(savedStatus);          // already on file: restore its status
+            } else if (flagDAO.insert(f, now)) {
+                added++;                           // new: saved to the database
             }
+            flags.put(key, f);
         }
         return added;
     }
 
-    /** Flags still waiting for the administrator (status NEEDS_REVIEW). */
+    /**
+     * Flags still waiting for the administrator (status NEEDS_REVIEW), as of
+     * the last runDetection call. Call runDetection when the admin screen opens.
+     */
     public List<Flag> getFlaggedLogs() {
-        // TODO: load from the database instead of memory
         List<Flag> pending = new ArrayList<>();
         for (Flag f : flags.values()) {
             if (f.getStatus() == Flag.FlagStatus.NEEDS_REVIEW) {
@@ -65,13 +83,14 @@ public class FlagService {
      * @param action         "confirm", "dismiss", or "correct"
      * @param correctedTimes for "correct" only: {newClockIn, newClockOut}; ignored otherwise
      * @return true if at least one flag was updated, false if the log had no
-     *         pending flags or the input was invalid
+     *         pending flags, the input was invalid, or the correction failed
+     * @throws SQLException if the database cannot be reached
      */
-    public boolean resolveFlag(int logId, String action, LocalDateTime[] correctedTimes) {
+    public boolean resolveFlag(int logId, String action, LocalDateTime[] correctedTimes) throws SQLException {
         if (action == null) return false;
 
         Flag.FlagStatus newStatus;
-        switch (action.toLowerCase()) {
+        switch (action.toLowerCase(Locale.ROOT)) {
             case "confirm":
                 newStatus = Flag.FlagStatus.CONFIRMED;
                 break;
@@ -84,22 +103,25 @@ public class FlagService {
                         || !correctedTimes[1].isAfter(correctedTimes[0])) {
                     return false; // need a valid clock-in and a later clock-out
                 }
+                // Fix the time log FIRST. If that fails, the flag stays pending.
+                // Pay is only ever changed here, by the admin.
+                if (!timeLogDAO.updateTimes(logId, correctedTimes[0], correctedTimes[1])) {
+                    return false;
+                }
                 newStatus = Flag.FlagStatus.CORRECTED;
-                // TODO: call Person 1's function to update the TimeLog with the
-                // corrected times. Pay is only ever changed here, by the admin.
                 break;
             default:
                 return false;
         }
 
-        boolean updated = false;
+        int rows = flagDAO.updateStatus(logId, newStatus, LocalDateTime.now());
+
+        // keep the in-memory copies in step with the database
         for (Flag f : flags.values()) {
             if (f.getLogId() == logId && f.getStatus() == Flag.FlagStatus.NEEDS_REVIEW) {
                 f.setStatus(newStatus);
-                updated = true;
-                // TODO: save the new status to the database
             }
         }
-        return updated;
+        return rows > 0;
     }
 }
