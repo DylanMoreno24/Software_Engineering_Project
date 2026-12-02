@@ -7,7 +7,12 @@ import java.awt.*;
 import java.util.List;
 
 public class AdminDashboard extends JFrame {
+    private final String currentId;
+    private final DefaultTableModel model;
+    private final JTable table;
+
     public AdminDashboard(String id, String name) {
+        this.currentId = id;
         setTitle("Admin Dashboard - Management");
         setSize(800, 600);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -18,8 +23,14 @@ public class AdminDashboard extends JFrame {
         // TAB 1: Employee Management
         JPanel mgmtPanel = new JPanel(new BorderLayout());
         String[] cols = {"ID", "Name", "Role", "Rate", "Status"};
-        DefaultTableModel model = new DefaultTableModel(cols, 0);
-        JTable table = new JTable(model);
+        model = new DefaultTableModel(cols, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+        table = new JTable(model);
+        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         mgmtPanel.add(new JScrollPane(table), BorderLayout.CENTER);
 
         JPanel btnPanel = new JPanel();
@@ -28,6 +39,10 @@ public class AdminDashboard extends JFrame {
         JButton rateBtn = new JButton("Set Rate");
         btnPanel.add(addBtn); btnPanel.add(delBtn); btnPanel.add(rateBtn);
         mgmtPanel.add(btnPanel, BorderLayout.SOUTH);
+
+        addBtn.addActionListener(e -> addEmployee());
+        delBtn.addActionListener(e -> deleteSelectedEmployee());
+        rateBtn.addActionListener(e -> setRateForSelectedEmployee());
 
         tabs.addTab("Employee Management", mgmtPanel);
 
@@ -52,18 +67,118 @@ public class AdminDashboard extends JFrame {
         add(tabs);
 
         // Initial Data Load
-        refreshTable(model);
+        refreshTable();
     }
 
-    private void refreshTable(DefaultTableModel model) {
+    /** Reloads the employee table from the backend. */
+    private void refreshTable() {
         model.setRowCount(0);
-        // This would normally loop through a list from BackendService
-        // For now, we hardcoded the mock data for the demo
-        String[][] data = {
-                {"101", "Alice", "employee", "16.0", "ClockedOut"},
-                {"102", "Bob", "employee", "17.5", "ClockedOut"},
-                {"103", "Charlie", "admin", "22.0", "ClockedOut"}
-        };
-        for(String[] row : data) model.addRow(row);
+        for (String[] row : BackendService.getAllEmployees()) {
+            model.addRow(row);
+        }
+    }
+
+    private void addEmployee() {
+        JTextField idField = new JTextField();
+        JTextField nameField = new JTextField();
+        JComboBox<String> roleBox = new JComboBox<>(new String[]{"employee", "admin"});
+        JTextField rateField = new JTextField();
+
+        JPanel form = new JPanel(new GridLayout(0, 2, 8, 8));
+        form.add(new JLabel("Employee ID:"));
+        form.add(idField);
+        form.add(new JLabel("Name:"));
+        form.add(nameField);
+        form.add(new JLabel("Role:"));
+        form.add(roleBox);
+        form.add(new JLabel("Hourly Rate:"));
+        form.add(rateField);
+
+        int choice = JOptionPane.showConfirmDialog(this, form, "Add Employee",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (choice != JOptionPane.OK_OPTION) return;
+
+        String newId = idField.getText().trim();
+        String newName = nameField.getText().trim();
+        String rate = rateField.getText().trim();
+        if (!newId.matches("\\d+")) {
+            JOptionPane.showMessageDialog(this, "Employee ID must be a number.");
+            return;
+        }
+        if (newName.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Name is required.");
+            return;
+        }
+        if (!isValidRate(rate)) {
+            JOptionPane.showMessageDialog(this, "Hourly rate must be a number such as 16.50.");
+            return;
+        }
+
+        if (BackendService.addEmployee(newId, newName, (String) roleBox.getSelectedItem(), rate)) {
+            JOptionPane.showMessageDialog(this, "Employee " + newName + " added.");
+            refreshTable();
+        } else {
+            JOptionPane.showMessageDialog(this, "Could not add the employee. That ID may already be in use.");
+        }
+    }
+
+    private void deleteSelectedEmployee() {
+        int row = table.getSelectedRow();
+        if (row < 0) {
+            JOptionPane.showMessageDialog(this, "Select an employee in the table first.");
+            return;
+        }
+        String empId = (String) model.getValueAt(row, 0);
+        String empName = (String) model.getValueAt(row, 1);
+        if (empId.equals(currentId)) {
+            JOptionPane.showMessageDialog(this, "You cannot delete the account you are logged in with.");
+            return;
+        }
+        int choice = JOptionPane.showConfirmDialog(this,
+                "Delete " + empName + " (ID " + empId + ")? Their past time logs are kept.",
+                "Confirm Delete", JOptionPane.YES_NO_OPTION);
+        if (choice != JOptionPane.YES_OPTION) return;
+
+        if (BackendService.deleteEmployee(empId)) {
+            JOptionPane.showMessageDialog(this, empName + " was deleted.");
+            refreshTable();
+        } else {
+            JOptionPane.showMessageDialog(this, "Could not delete the employee.");
+        }
+    }
+
+    private void setRateForSelectedEmployee() {
+        int row = table.getSelectedRow();
+        if (row < 0) {
+            JOptionPane.showMessageDialog(this, "Select an employee in the table first.");
+            return;
+        }
+        String empId = (String) model.getValueAt(row, 0);
+        String empName = (String) model.getValueAt(row, 1);
+        String currentRate = (String) model.getValueAt(row, 3);
+
+        String input = JOptionPane.showInputDialog(this,
+                "New hourly rate for " + empName + ":", currentRate);
+        if (input == null) return; // cancelled
+        input = input.trim();
+        if (!isValidRate(input)) {
+            JOptionPane.showMessageDialog(this, "Hourly rate must be a number such as 16.50.");
+            return;
+        }
+
+        if (BackendService.setHourlyRate(empId, input)) {
+            JOptionPane.showMessageDialog(this, "Rate for " + empName + " updated to $" + input + ".");
+            refreshTable();
+        } else {
+            JOptionPane.showMessageDialog(this, "Could not update the rate.");
+        }
+    }
+
+    private static boolean isValidRate(String text) {
+        try {
+            return Double.parseDouble(text) >= 0;
+        } catch (NumberFormatException e) {
+            return false;
+        }
     }
 }
