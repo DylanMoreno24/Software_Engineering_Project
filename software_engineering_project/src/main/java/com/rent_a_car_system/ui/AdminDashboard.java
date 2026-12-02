@@ -1,19 +1,9 @@
 package com.rent_a_car_system.ui;
 
-<<<<<<< HEAD
-import com.rent_a_car_system.BackendService;
-import javax.swing.*;
-import javax.swing.table.DefaultTableModel;
-import java.awt.*;
-import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
-=======
 import java.awt.BorderLayout;
 import java.awt.GridLayout;
 import java.sql.SQLException;
->>>>>>> 5e2f90e (added AI to the admin dashboard)
 import java.util.List;
-import java.util.Locale;
 
 import javax.swing.JButton;
 import javax.swing.JComboBox;
@@ -88,52 +78,16 @@ public class AdminDashboard extends JFrame {
         reportArea.setEditable(false);
         reportPanel.add(new JScrollPane(reportArea), BorderLayout.CENTER);
 
-        LocalDate today = LocalDate.now();
-        JTextField reportStart = new JTextField(today.withDayOfMonth(1).toString(), 10);
-        JTextField reportEnd = new JTextField(today.toString(), 10);
         JButton generateBtn = new JButton("Generate Salary Report");
-        JPanel reportControls = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        reportControls.add(new JLabel("Start date (yyyy-MM-dd):"));
-        reportControls.add(reportStart);
-        reportControls.add(new JLabel("End date:"));
-        reportControls.add(reportEnd);
-        reportControls.add(generateBtn);
-        reportPanel.add(reportControls, BorderLayout.NORTH);
         generateBtn.addActionListener(e -> {
-            LocalDate from;
-            LocalDate to;
-            try {
-                from = LocalDate.parse(reportStart.getText().trim());
-                to = LocalDate.parse(reportEnd.getText().trim());
-            } catch (DateTimeParseException ex) {
-                JOptionPane.showMessageDialog(this, "Enter dates in yyyy-MM-dd format.",
-                        "Invalid date range", JOptionPane.WARNING_MESSAGE);
-                return;
+            List<String[]> data = BackendService.getAllSalaries();
+            StringBuilder sb = new StringBuilder("Payroll Report:\n");
+            for(String[] row : data) {
+                sb.append(row[0]).append(" | Hours: ").append(row[1]).append(" | Pay: $").append(row[2]).append("\n");
             }
-            if (to.isBefore(from)) {
-                JOptionPane.showMessageDialog(this, "End date must be on or after the start date.",
-                        "Invalid date range", JOptionPane.WARNING_MESSAGE);
-                return;
-            }
-
-            List<String[]> data = BackendService.getAllSalaries(from.toString(), to.toString());
-            String error = BackendService.getLastError();
-            if (error != null) {
-                JOptionPane.showMessageDialog(this, error, "Could not generate report", JOptionPane.ERROR_MESSAGE);
-                return;
-            }
-            double totalPay = 0;
-            StringBuilder sb = new StringBuilder("Payroll Report (")
-                    .append(from).append(" to ").append(to).append(")\n\n");
-            for (String[] row : data) {
-                double pay = Double.parseDouble(row[2]);
-                totalPay += pay;
-                sb.append(row[0]).append(" | Hours: ").append(row[1])
-                        .append(" | Pay: $").append(String.format(Locale.US, "%.2f", pay)).append("\n");
-            }
-            sb.append("\nTotal payroll: $").append(String.format(Locale.US, "%.2f", totalPay));
             reportArea.setText(sb.toString());
         });
+        reportPanel.add(generateBtn, BorderLayout.SOUTH);
         tabs.addTab("Salary Report", reportPanel);
 
         // TAB 3: Time Log Review (AI anomaly detection)
@@ -185,13 +139,7 @@ public class AdminDashboard extends JFrame {
     /** Reloads the employee table from the backend. */
     private void refreshTable() {
         model.setRowCount(0);
-        List<String[]> employees = BackendService.getAllEmployees();
-        String error = BackendService.getLastError();
-        if (error != null) {
-            JOptionPane.showMessageDialog(this, error, "Could not load employees", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-        for (String[] row : employees) {
+        for (String[] row : BackendService.getAllEmployees()) {
             model.addRow(row);
         }
     }
