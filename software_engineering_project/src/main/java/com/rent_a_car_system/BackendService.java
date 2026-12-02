@@ -11,19 +11,6 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
-/**
- * Backend logic for the Rent-a-Car Time & Payroll system.
- *
- * The screens only call the public methods below (the agreed "contract").
- * Data lives in RentACarDB.accdb:
- *   Employee (EmployeeID, Name, Role, HourlyRate, Active, CurrentStatus)
- *   TimeLog  (LogID, EmployeeID, ClockIn, ClockOut)
- *
- * Needs the UCanAccess library (see pom.xml) to talk to the Access file.
- * The database file is found in this order: -Drentacar.db=PATH, the
- * RENTACAR_DB environment variable, ./RentACarDB.accdb, then
- * ./software_engineering_project/RentACarDB.accdb.
- */
 public class BackendService {
 
     private static final String CLOCKED_IN = "ClockedIn";
