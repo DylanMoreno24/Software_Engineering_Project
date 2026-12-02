@@ -17,7 +17,7 @@ public class DatabaseConnection {
     // Folders to look in, relative to the working directory, in order.
     // "" means the working directory itself. If VS Code is opened on a parent
     // folder, add the name of the Maven project folder here.
-    private static final String[] SEARCH_FOLDERS = { "", "data" };
+    private static final String[] SEARCH_FOLDERS = { "", "data", "software_engineering_project" };
 
     /**
      * Creates a connection to the MS Access database.
