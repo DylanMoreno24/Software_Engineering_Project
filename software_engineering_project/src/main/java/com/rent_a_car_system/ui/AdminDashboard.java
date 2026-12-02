@@ -1,23 +1,56 @@
 package com.rent_a_car_system.ui;
 
+<<<<<<< HEAD
 import com.rent_a_car_system.BackendService;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+=======
+import java.awt.BorderLayout;
+import java.awt.GridLayout;
+import java.sql.SQLException;
+>>>>>>> 5e2f90e (added AI to the admin dashboard)
 import java.util.List;
 import java.util.Locale;
+
+import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTabbedPane;
+import javax.swing.JTable;
+import javax.swing.JTextArea;
+import javax.swing.JTextField;
+import javax.swing.ListSelectionModel;
+import javax.swing.SwingConstants;
+import javax.swing.table.DefaultTableModel;
+
+import com.rent_a_car_system.BackendService;
+import com.rent_a_car_system.TimeLogDAO;
+import com.rent_a_car_system.anomaly.AnomalyDetector;
+import com.rent_a_car_system.anomaly.AnomalyReviewPanel;
+import com.rent_a_car_system.anomaly.AnomalySchema;
+import com.rent_a_car_system.anomaly.FlagDAO;
+import com.rent_a_car_system.anomaly.FlagService;
+import com.rent_a_car_system.anomaly.ShiftLoader;
 
 public class AdminDashboard extends JFrame {
     private final String currentId;
     private final DefaultTableModel model;
     private final JTable table;
 
+    /** The AI review screen. Created the first time the Time Log Review tab is opened. */
+    private AnomalyReviewPanel anomalyPanel;
+
     public AdminDashboard(String id, String name) {
         this.currentId = id;
         setTitle("Admin Dashboard - Management");
-        setSize(800, 600);
+        setSize(1000, 600);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setLocationRelativeTo(null);
 
@@ -103,10 +136,50 @@ public class AdminDashboard extends JFrame {
         });
         tabs.addTab("Salary Report", reportPanel);
 
+        // TAB 3: Time Log Review (AI anomaly detection)
+        // The screen is built the first time the tab is opened, so the dashboard
+        // still opens quickly and still works if the review part has a problem.
+        JPanel anomalyHolder = new JPanel(new BorderLayout());
+        anomalyHolder.add(new JLabel("Loading time log review...", SwingConstants.CENTER), BorderLayout.CENTER);
+        tabs.addTab("Time Log Review", anomalyHolder);
+        tabs.addChangeListener(e -> {
+            if (tabs.getSelectedComponent() == anomalyHolder) {
+                openAnomalyTab(anomalyHolder);
+            }
+        });
+
         add(tabs);
 
         // Initial Data Load
         refreshTable();
+    }
+
+    /**
+     * Called each time the Time Log Review tab is selected. The first call builds
+     * the review screen; later calls run detection again so new flags show up.
+     */
+    private void openAnomalyTab(JPanel holder) {
+        if (anomalyPanel != null) {
+            anomalyPanel.refresh();
+            return;
+        }
+        try {
+            AnomalySchema.ensureTable();   // creates the AnomalyFlag table if it is missing
+            FlagService service = new FlagService(new AnomalyDetector(), new FlagDAO(), new TimeLogDAO());
+            anomalyPanel = new AnomalyReviewPanel(service, new ShiftLoader()::loadAll);
+
+            holder.removeAll();
+            holder.add(anomalyPanel, BorderLayout.CENTER);
+            holder.revalidate();
+            holder.repaint();
+            anomalyPanel.refresh();
+        } catch (SQLException ex) {
+            holder.removeAll();
+            holder.add(new JLabel("Time log review is unavailable: " + ex.getMessage(),
+                    SwingConstants.CENTER), BorderLayout.CENTER);
+            holder.revalidate();
+            holder.repaint();
+        }
     }
 
     /** Reloads the employee table from the backend. */
