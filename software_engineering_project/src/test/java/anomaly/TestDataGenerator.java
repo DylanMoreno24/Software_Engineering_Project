@@ -1,5 +1,7 @@
 package anomaly;
 
+import com.rent_a_car_system.anomaly.AnomalyDetector;
+
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;

@@ -1,5 +1,8 @@
 package anomaly;
 
+import com.rent_a_car_system.anomaly.AnomalyDetector;
+import com.rent_a_car_system.anomaly.Flag;
+
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;

@@ -1,6 +1,7 @@
 package com.rent_a_car_system.ui;
 
 import com.rent_a_car_system.BackendService;
+import com.rent_a_car_system.Main;
 import javax.swing.*;
 import java.awt.*;
 
@@ -32,10 +33,16 @@ public class LoginScreen extends JFrame {
 
             if (data != null) {
                 String newStatus = BackendService.toggleClockStatus(id);
+                if ("Error".equals(newStatus)) {
+                    String error = BackendService.getLastError();
+                    JOptionPane.showMessageDialog(this,
+                            error == null ? "Could not update the clock status." : error,
+                            "Clocking failed", JOptionPane.ERROR_MESSAGE);
+                    return;
+                }
                 statusLabel.setText("Status: " + newStatus);
 
-                // ROUTING LOGIC
-                if (data[1].equals("admin")) {
+                if ("admin".equals(data[1])) {
                     new AdminDashboard(id, data[0]).setVisible(true);
                     dispose();
                 } else {
@@ -43,12 +50,15 @@ public class LoginScreen extends JFrame {
                     dispose();
                 }
             } else {
-                JOptionPane.showMessageDialog(this, "Invalid ID");
+                String error = BackendService.getLastError();
+                JOptionPane.showMessageDialog(this,
+                        error == null ? "Invalid employee ID." : "Could not access the database:\n" + error,
+                        "Login failed", JOptionPane.ERROR_MESSAGE);
             }
         });
     }
 
     public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> new LoginScreen().setVisible(true));
+        Main.main(args);
     }
 }

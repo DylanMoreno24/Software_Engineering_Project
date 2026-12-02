@@ -1,5 +1,11 @@
 package anomaly;
 
+import com.rent_a_car_system.TimeLogDAO;
+import com.rent_a_car_system.anomaly.AnomalyDetector;
+import com.rent_a_car_system.anomaly.Flag;
+import com.rent_a_car_system.anomaly.FlagDAO;
+import com.rent_a_car_system.anomaly.FlagService;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -7,7 +13,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -17,6 +25,7 @@ public class AnomalyDetectorTest {
     private AnomalyDetector detector;
     private TestDataGenerator data;
     private List<Flag> flags;
+    private final Map<String, Flag.FlagStatus> savedStatuses = new HashMap<>();
 
     @BeforeEach
     void setUp() {
@@ -136,8 +145,8 @@ public class AnomalyDetectorTest {
     // ---- FlagService: resolving flags ----
 
     @Test
-    void dismissedFlagIsNotReflaggedOnNextRun() {
-        FlagService service = new FlagService(detector);
+    void dismissedFlagIsNotReflaggedOnNextRun() throws Exception {
+        FlagService service = newTestService();
         service.runDetection(data.shifts, TestDataGenerator.NOW);
         int pendingBefore = service.getFlaggedLogs().size();
         assertTrue(pendingBefore > 0);
@@ -152,8 +161,8 @@ public class AnomalyDetectorTest {
     }
 
     @Test
-    void correctRequiresValidTimes() {
-        FlagService service = new FlagService(detector);
+    void correctRequiresValidTimes() throws Exception {
+        FlagService service = newTestService();
         service.runDetection(data.shifts, TestDataGenerator.NOW);
 
         LocalDateTime in = LocalDateTime.of(2026, 10, 5, 9, 0);
@@ -168,8 +177,8 @@ public class AnomalyDetectorTest {
     }
 
     @Test
-    void unknownActionIsRejected() {
-        FlagService service = new FlagService(detector);
+    void unknownActionIsRejected() throws Exception {
+        FlagService service = newTestService();
         service.runDetection(data.shifts, TestDataGenerator.NOW);
         assertFalse(service.resolveFlag(data.longShiftLogId, "delete", null));
     }
@@ -181,5 +190,40 @@ public class AnomalyDetectorTest {
             if (s.getLogId() == logId) return s.getEmployeeId();
         }
         return -1;
+    }
+
+    private FlagService newTestService() {
+        FlagDAO inMemoryFlags = new FlagDAO() {
+            @Override
+            public Map<String, Flag.FlagStatus> loadStatuses() {
+                return new HashMap<>(savedStatuses);
+            }
+
+            @Override
+            public boolean insert(Flag flag, LocalDateTime now) {
+                savedStatuses.put(flag.getLogId() + ":" + flag.getType(), flag.getStatus());
+                return true;
+            }
+
+            @Override
+            public int updateStatus(int logId, Flag.FlagStatus status, LocalDateTime now) {
+                int updated = 0;
+                for (Map.Entry<String, Flag.FlagStatus> entry : savedStatuses.entrySet()) {
+                    if (entry.getKey().startsWith(logId + ":")
+                            && entry.getValue() == Flag.FlagStatus.NEEDS_REVIEW) {
+                        entry.setValue(status);
+                        updated++;
+                    }
+                }
+                return updated;
+            }
+        };
+        TimeLogDAO inMemoryTimeLogs = new TimeLogDAO() {
+            @Override
+            public boolean updateTimes(int logId, LocalDateTime clockIn, LocalDateTime clockOut) {
+                return true;
+            }
+        };
+        return new FlagService(detector, inMemoryFlags, inMemoryTimeLogs);
     }
 }

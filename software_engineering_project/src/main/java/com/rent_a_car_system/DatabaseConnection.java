@@ -30,7 +30,14 @@ public class DatabaseConnection {
 
         String databaseUrl = "jdbc:ucanaccess://" + databasePath.toAbsolutePath()
                 .toString().replace('\\', '/');
-        return DriverManager.getConnection(databaseUrl);
+        Connection connection = DriverManager.getConnection(databaseUrl);
+        try {
+            DatabaseSchema.ensureTables(connection);
+            return connection;
+        } catch (SQLException e) {
+            connection.close();
+            throw e;
+        }
     }
 
     /**
@@ -41,6 +48,17 @@ public class DatabaseConnection {
      */
     private Path findDatabase(Path workingDirectory) throws SQLException {
         StringBuilder tried = new StringBuilder();
+        String configuredPath = System.getProperty("rentacar.db");
+        if (configuredPath == null || configuredPath.trim().isEmpty()) {
+            configuredPath = System.getenv("RENTACAR_DB");
+        }
+        if (configuredPath != null && !configuredPath.trim().isEmpty()) {
+            Path configured = Paths.get(configuredPath.trim()).toAbsolutePath();
+            if (Files.isRegularFile(configured)) {
+                return configured;
+            }
+            tried.append("\n  ").append(configured);
+        }
         for (String folder : SEARCH_FOLDERS) {
             Path candidate = workingDirectory.resolve(folder).resolve(DATABASE_FILE);
             if (Files.isRegularFile(candidate)) {
